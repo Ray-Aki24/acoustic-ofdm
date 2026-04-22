@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#efe7d8">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>音響 OFDM — 受信機</title>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,wght@0,400..900;1,400..900&family=JetBrains+Mono:wght@400..700&family=Noto+Serif+JP:wght@400..900&display=swap" rel="stylesheet">
+
+<style>
+    /* ============================================================
+     * Receiver — same Laboratory Bulletin aesthetic, portrait layout
+     * ============================================================ */
+    :root {
+        --ink         : #1a1510;
+        --paper       : #efe7d8;
+        --paper-rule  : #d0c5ad;
+        --paper-deep  : #d9cfb8;
+        --accent      : #a03820;
+        --accent-2    : #1f3a5f;
+        --signal      : #d8a03a;
+        --ok          : #6eb94f;
+        --listen      : #d8a03a;
+        --error       : #a03820;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+    html, body {
+        background: var(--paper);
+        color: var(--ink);
+        font-family: 'Noto Serif JP', 'Bodoni Moda', serif;
+        min-height: 100vh;
+        overscroll-behavior: none;
+    }
+
+    body {
+        background-image:
+            repeating-linear-gradient(0deg,
+                transparent 0,
+                transparent 27px,
+                rgba(26, 21, 16, 0.04) 27px,
+                rgba(26, 21, 16, 0.04) 28px),
+            radial-gradient(ellipse at 12% 0%, rgba(160, 56, 32, 0.06), transparent 50%),
+            radial-gradient(ellipse at 85% 100%, rgba(31, 58, 95, 0.05), transparent 50%);
+        padding: env(safe-area-inset-top) 0 calc(env(safe-area-inset-bottom) + 20px) 0;
+        line-height: 1.5;
+    }
+
+    /* ============ masthead (compact for mobile) ============ */
+    .masthead {
+        border-bottom: 3px double var(--ink);
+        padding: 20px 18px 14px;
+        text-align: center;
+    }
+    .masthead .issue {
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 9px;
+        letter-spacing: 0.22em;
+        text-transform: uppercase;
+        opacity: 0.65;
+    }
+    .masthead h1 {
+        font-family: 'Bodoni Moda', serif;
+        font-weight: 900;
+        font-style: italic;
+        font-size: clamp(36px, 10vw, 52px);
+        letter-spacing: -0.02em;
+        line-height: 0.95;
+        margin: 2px 0 4px;
+    }
+    .masthead h1 .jp {
+        display: block;
+        font-family: 'Noto Serif JP', serif;
+        font-size: 0.28em;
+        font-style: normal;
+        font-weight: 500;
+        letter-spacing: 0.4em;
+        margin-top: 4px;
+        opacity: 0.7;
+    }
+
+    .subhead {
+        border-bottom: 1px solid var(--ink);
+        padding: 5px 18px;
+        display: flex;
+        justify-content: space-between;
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 9px;
+        letter-spacing: 0.18em;
+        text-transform: uppercase;
+    }
+
+    /* ============ big action button ============ */
+    .listen-stage {
+        padding: 28px 18px 18px;
+        text-align: center;
+    }
+
+    .listen-btn {
+        width: 180px;
+        height: 180px;
+        border-radius: 50%;
+        background: var(--ink);
+        color: var(--paper);
+        border: none;
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 13px;
+        letter-spacing: 0.2em;
+        text-transform: uppercase;
+        cursor: pointer;
+        transition: transform 150ms, background 150ms, box-shadow 150ms;
+        box-shadow:
+            0 0 0 2px var(--paper),
+            0 0 0 3px var(--ink),
+            0 0 0 8px var(--paper);
+        position: relative;
+        overflow: visible;
+    }
+    .listen-btn:active {
+        transform: scale(0.96);
+    }
+    .listen-btn.on {
+        background: var(--accent);
+        box-shadow:
+            0 0 0 2px var(--paper),
+            0 0 0 3px var(--accent),
+            0 0 0 8px var(--paper),
+            0 0 20px rgba(160, 56, 32, 0.45);
+    }
+    .listen-btn .jp-label {
+        display: block;
+        font-family: 'Noto Serif JP', serif;
+        font-size: 10px;
+        letter-spacing: 0.5em;
+        opacity: 0.7;
+        margin-top: 6px;
+        text-transform: none;
+    }
+
+    /* pulse rings when listening */
+    .listen-btn.on::before,
+    .listen-btn.on::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        border-radius: 50%;
+        border: 2px solid var(--accent);
+        opacity: 0.7;
+        animation: pulse 2s ease-out infinite;
+    }
+    .listen-btn.on::after { animation-delay: 1s; }
+    @keyframes pulse {
+        0%   { transform: scale(1);   opacity: 0.7; }
+        100% { transform: scale(1.8); opacity: 0; }
+    }
+
+    /* ============ status strip ============ */
+    .status-strip {
+        margin: 22px 18px 10px;
+        padding: 10px 12px;
+        border: 1px solid var(--ink);
+        background: var(--paper-deep);
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 10px;
+        letter-spacing: 0.1em;
+    }
+    .status-strip .dot {
+        display: inline-block;
+        width: 8px; height: 8px;
+        border-radius: 50%;
+        margin-right: 6px;
+        background: #888;
+        vertical-align: middle;
+    }
+    .status-strip.ok     .dot { background: var(--ok);     box-shadow: 0 0 6px var(--ok); }
+    .status-strip.listen .dot { background: var(--listen); box-shadow: 0 0 6px var(--listen); animation: blink 1s infinite; }
+    .status-strip.error  .dot { background: var(--error); }
+    @keyframes blink { 50% { opacity: 0.3; } }
+
+    /* ============ decoded inbox ============ */
+    .section {
+        margin: 18px 18px 0;
+    }
+    .section-head {
+        display: flex;
+        align-items: baseline;
+        gap: 10px;
+        margin-bottom: 10px;
+    }
+    .section-head .num {
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 10px;
+        background: var(--ink);
+        color: var(--paper);
+        padding: 2px 6px;
+        letter-spacing: 0.1em;
+    }
+    .section-head h2 {
+        font-family: 'Bodoni Moda', serif;
+        font-weight: 700;
+        font-style: italic;
+        font-size: 18px;
+        letter-spacing: -0.01em;
+    }
+
+    #inbox {
+        list-style: none;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+    #inbox li {
+        background: var(--paper-deep);
+        border: 1px solid var(--ink);
+        border-left: 4px solid var(--accent);
+        padding: 12px 14px;
+        animation: slide-in 350ms ease-out;
+    }
+    @keyframes slide-in {
+        from { opacity: 0; transform: translateX(-12px); }
+        to   { opacity: 1; transform: translateX(0); }
+    }
+    #inbox li .msg {
+        font-family: 'Noto Serif JP', serif;
+        font-size: 16px;
+        line-height: 1.4;
+        word-break: break-all;
+        margin-bottom: 6px;
+    }
+    #inbox li .meta {
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 9px;
+        letter-spacing: 0.15em;
+        text-transform: uppercase;
+        opacity: 0.55;
+        display: flex;
+        justify-content: space-between;
+    }
+    #inbox li .meta a {
+        color: var(--accent-2);
+        text-decoration: underline;
+    }
+    #inbox .empty {
+        background: transparent;
+        border: 1px dashed var(--paper-rule);
+        border-left: 1px dashed var(--paper-rule);
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 11px;
+        opacity: 0.5;
+        text-align: center;
+        padding: 22px 14px;
+    }
+
+    /* ============ meters ============ */
+    .meter-row {
+        display: flex;
+        gap: 10px;
+        margin-bottom: 8px;
+    }
+    .meter-box {
+        flex: 1;
+        background: var(--ink);
+        color: var(--paper);
+        padding: 8px 10px;
+        font-family: 'JetBrains Mono', monospace;
+    }
+    .meter-box .label {
+        font-size: 8px;
+        letter-spacing: 0.2em;
+        text-transform: uppercase;
+        opacity: 0.55;
+    }
+    .meter-box .value {
+        font-size: 18px;
+        font-weight: 700;
+        color: var(--signal);
+        margin-top: 2px;
+    }
+
+    canvas {
+        width: 100%;
+        display: block;
+        background: var(--ink);
+        border: 1px solid var(--ink);
+    }
+    .canvas-cap {
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 9px;
+        letter-spacing: 0.15em;
+        text-transform: uppercase;
+        margin: 12px 0 4px;
+        color: var(--accent-2);
+    }
+
+    /* ============ footer ============ */
+    .footer {
+        margin: 30px 18px 0;
+        padding-top: 14px;
+        border-top: 3px double var(--ink);
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 9px;
+        letter-spacing: 0.15em;
+        text-transform: uppercase;
+        opacity: 0.6;
+        text-align: center;
+    }
+    .footer a { color: var(--accent-2); }
+
+    /* ============ permissions hint ============ */
+    .hint {
+        margin: 12px 18px 0;
+        padding: 10px 14px;
+        background: rgba(216, 160, 58, 0.14);
+        border-left: 3px solid var(--signal);
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 10px;
+        line-height: 1.5;
+        letter-spacing: 0.02em;
+    }
+    .hint strong { color: var(--accent); letter-spacing: 0.12em; text-transform: uppercase; }
+
+    /* ============ stamp ============ */
+    .stamp {
+        display: inline-block;
+        border: 2px solid var(--accent);
+        color: var(--accent);
+        padding: 3px 8px 2px;
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 9px;
+        letter-spacing: 0.2em;
+        text-transform: uppercase;
+        transform: rotate(-3deg);
+    }
+</style>
+</head>
+<body>
+
+<header class="masthead">
+    <div class="issue">Acoustic OFDM · Receiver Edition · Vol. 01</div>
+    <h1><em>Receiver</em><span class="jp">音響オーケーエフディーエム 受信機</span></h1>
+</header>
+
+<div class="subhead">
+    <span>Spec v1.00</span>
+    <span><span class="stamp">mobile</span></span>
+    <span>44.1 kHz · D-BPSK</span>
+</div>
+
+<div class="listen-stage">
+    <button id="listenBtn" class="listen-btn">
+        Tap to listen
+        <span class="jp-label">聴く</span>
+    </button>
+</div>
+
+<div id="statusStrip" class="status-strip">
+    <span><span class="dot"></span><span id="statusText">idle — tap the button</span></span>
+    <span id="statusCounter">0 / 0</span>
+</div>
+
+<section class="section">
+    <div class="section-head">
+        <span class="num">§1</span>
+        <h2>Inbox <em style="opacity:.55;font-size:12px;font-style:normal;letter-spacing:.15em;">decoded messages</em></h2>
+    </div>
+    <ul id="inbox">
+        <li class="empty">— no messages yet · place the phone near the speaker —</li>
+    </ul>
+</section>
+
+<section class="section">
+    <div class="section-head">
+        <span class="num">§2</span>
+        <h2>Signal metrics</h2>
+    </div>
+
+    <div class="meter-row">
+        <div class="meter-box">
+            <div class="label">Input RMS</div>
+            <div class="value" id="mRms">—</div>
+        </div>
+        <div class="meter-box">
+            <div class="label">Attempts</div>
+            <div class="value" id="mAtt">0</div>
+        </div>
+        <div class="meter-box">
+            <div class="label">Decoded</div>
+            <div class="value" id="mDec">0</div>
+        </div>
+    </div>
+
+    <div class="canvas-cap">Fig. A — OFDM band spectrum  /  6.4–8.0 kHz</div>
+    <canvas id="specCv" width="700" height="160"></canvas>
+
+    <div class="canvas-cap">Fig. B — Input level history  /  10 s 波形</div>
+    <canvas id="lvlCv"  width="700" height="90"></canvas>
+</section>
+
+<div class="hint" id="hintBox">
+    <strong>準備  /  Setup.</strong>  マイクへのアクセスを許可してください。
+    送信機 (PC) を 30 cm 以内に近づけ、音量を上げて再生すると最も確実に復号できます。
+    ノイズキャンセリング付きヘッドホンは外してください。
+</div>
+
+<footer class="footer">
+    <div>Claude acoustic-OFDM · receiver ver 1.00</div>
+    <div style="margin-top:4px; opacity:.6;">
+        Transmitter: <a href="index.html">index.html</a>
+    </div>
+</footer>
+
+<script src="ofdm-encoder.js"></script>
+<script src="ofdm-decoder.js"></script>
+<script src="receiver-core.js"></script>
+<script src="receiver-app.js"></script>
+</body>
+</html>
